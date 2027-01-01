@@ -1,0 +1,44 @@
+name: Equalizer checks
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: [release, sanitizers]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Fetch pinned catenae for the integration test
+        if: matrix.profile == 'release'
+        uses: actions/checkout@v4
+        with:
+          repository: tap/catenae
+          ref: b25cf9955001acd465d561834063aff0b7b12656
+          path: external/catenae
+          persist-credentials: false
+      - name: Configure release with catenae
+        if: matrix.profile == 'release'
+        run: >-
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+          -DCATEQ_CATENAE_SOURCE_DIR="$PWD/external/catenae"
+          -DCATENAE_FFT_F32=none -DCATENAE_FFT_F64=none
+          -DCATENAE_FFT_Q15=none -DCATENAE_FFT_Q31=none
+      - name: Configure standalone Clang with ASan and UBSan
+        if: matrix.profile == 'sanitizers'
+        env:
+          CXX: clang++
+        run: >-
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo
+          -DCMAKE_CXX_FLAGS="-fno-exceptions -fno-rtti -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer"
+      - run: cmake --build build --parallel 3
+      - run: ctest --test-dir build --verbose --output-on-failure
